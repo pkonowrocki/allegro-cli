@@ -454,7 +454,7 @@ def test_e2e_search_compact(capsys):
     assert "hasNextPage" in data
     assert "nextPageUrl" not in data  # compact strips nextPageUrl
     offer = data["offers"][0]
-    assert set(offer.keys()) == {"id", "name", "price", "seller", "url", "smart"}
+    assert set(offer.keys()) == {"id", "name", "price", "seller", "url", "smart", "sponsored"}
     assert offer["name"] == "Laptop Lenovo ThinkPad"
     assert offer["url"] == "https://allegro.pl/oferta/laptop-lenovo-thinkpad-x1-12345678"
 

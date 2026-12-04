@@ -48,7 +48,7 @@ Always use `--format json --compact` to minimize token usage.
 
 **Compact search output**:
 ```json
-{"offers": [{"id":"123","name":"Laptop","price":"1299.00","seller":"shop","url":"https://...","smart":true}], "page":1, "hasNextPage":true}
+{"offers": [{"id":"123","name":"Laptop","price":"1299.00","seller":"shop","url":"https://...","smart":true,"sponsored":false}], "page":1, "hasNextPage":true}
 ```
 The `smart` field indicates Allegro Smart eligibility (free delivery with subscription).
 

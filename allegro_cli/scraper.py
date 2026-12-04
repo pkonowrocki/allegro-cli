@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from bs4 import BeautifulSoup, Tag
 
@@ -21,6 +22,10 @@ from allegro_cli.api.models import (
 def _extract_offer_id(url: str) -> str | None:
     if not url:
         return None
+    # Product cards: /produkt/slug-<uuid>?offerId=12345678
+    match = re.search(r"[?&]offerId=(\d+)", url)
+    if match:
+        return match.group(1)
     # Standard: /oferta/slug-12345678
     match = re.search(r"-(\d{6,})$", url.split("?")[0])
     if match:
@@ -228,7 +233,63 @@ def _try_extract_json_offers(html: str) -> list[Offer] | None:
     return offers if offers else None
 
 
+def _listing_items(html: str) -> dict | None:
+    soup = BeautifulSoup(html, "lxml")
+    for script in soup.find_all("script", attrs={"data-serialize-box-id": True}):
+        if script.string and "__listing_StoreState" in script.string:
+            try:
+                return json.loads(script.string)["__listing_StoreState"]["items"]
+            except (json.JSONDecodeError, KeyError, TypeError):
+                return None
+    return None
+
+
+def _try_extract_listing_offers(html: str) -> list[Offer] | None:
+    """Offers from the __listing_StoreState box (listing, category and seller pages)."""
+    items = _listing_items(html)
+    if not items:
+        return None
+
+    elements = [e for e in items.get("elements") or [] if e.get("offerId")]  # skip carousels, banners
+    organic_ids = {str(e["offerId"]) for e in elements if not e.get("isSponsored")}
+
+    offers: list[Offer] = []
+    for item in elements:
+        offer_id = str(item["offerId"])
+        if item.get("isSponsored") and offer_id in organic_ids:  # ad repeating an organic result
+            continue
+        price = (item.get("price") or {}).get("mainPrice") or {}
+        seller = item.get("seller") or {}
+        # `login` can be a display name; the listing URL has the account login
+        login = (seller.get("userListingUrl") or "").rsplit("/", 1)[-1] or seller.get("login", "")
+        url = item.get("url", "")
+        if "/events/clicks" in url:  # sponsored offer tracking redirect
+            url = f"https://allegro.pl/oferta/{offer_id}"
+
+        offers.append(
+            Offer(
+                id=offer_id,
+                name=(item.get("title") or {}).get("text", ""),
+                url=url,
+                seller=Seller(id=str(seller.get("id", "")), name=login),
+                sellingMode=SellingMode(
+                    format="BUY_NOW",
+                    price=Price(amount=str(price.get("amount", "")), currency=price.get("currency", "PLN")),
+                ),
+                category=Category(id=str((item.get("navigationCategory") or {}).get("id", ""))),
+                images=[Image(url=item["mainThumbnail"])] if item.get("mainThumbnail") else [],
+                delivery=DeliveryInfo(availableForFree=bool((item.get("shipping") or {}).get("freeDelivery"))),
+                sponsored=bool(item.get("isSponsored")),
+            )
+        )
+    return offers or None
+
+
 def parse_search_results(html: str) -> list[Offer]:
+    listing_offers = _try_extract_listing_offers(html)
+    if listing_offers:
+        return listing_offers
+
     # Try structured JSON first (more reliable when available)
     json_offers = _try_extract_json_offers(html)
     if json_offers:
@@ -623,6 +684,18 @@ def parse_offer_page(html: str, offer_id: str = "") -> Offer:
 
 
 def parse_next_page_url(html: str) -> str | None:
+    # rel="next" is the canonical URL, which drops the phrase and sort order
+    # when Allegro maps the phrase to a category.
+    items = _listing_items(html)
+    if items and items.get("pageUrl"):
+        url = urlparse(items["pageUrl"])
+        query = parse_qsl(url.query)
+        page = int(dict(query).get("p", 1))
+        if page >= (items.get("searchMeta") or {}).get("lastAvailablePage", 1):
+            return None
+        query = [(k, v) for k, v in query if k != "p"] + [("p", str(page + 1))]
+        return url._replace(query=urlencode(query)).geturl()
+
     soup = BeautifulSoup(html, "lxml")
     next_link = soup.find("a", attrs={"rel": "next"})
     if next_link and next_link.get("href"):

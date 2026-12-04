@@ -23,6 +23,7 @@ def _compact_offer(offer) -> dict:
         "seller": offer.seller.name,
         "url": offer.url,
         "smart": offer.delivery.availableForFree if offer.delivery else False,
+        "sponsored": offer.sponsored,
     }
 
 
