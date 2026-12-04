@@ -59,6 +59,7 @@ class Offer:
     delivery: DeliveryInfo | None = None
     stock: Stock | None = None
     parameters: dict[str, str] = field(default_factory=dict)
+    sponsored: bool = False
 
 
 @dataclass

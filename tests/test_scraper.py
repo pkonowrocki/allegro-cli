@@ -571,3 +571,48 @@ def test_search_result_no_next():
     sr = SearchResult(offers=[], page=3, hasNextPage=False)
     assert sr.hasNextPage is False
     assert sr.nextPageUrl is None
+
+
+LISTING_STORE_HTML = """\
+<html><body>
+<script type="application/json" data-serialize-box-id="abc">{"__listing_StoreState": {"items": {
+  "pageUrl": "https://allegro.pl/listing?string=kawa%20ziarnista&order=p",
+  "searchMeta": {"lastAvailablePage": 100},
+  "elements": [
+    {"offerId": "13600000001", "title": {"text": "Kawa 1kg"},
+     "url": "https://allegro.pl/events/clicks?redirect=https%3A%2F%2Fallegro.pl%2Foferta%2F13600000001",
+     "price": {"mainPrice": {"amount": "72.95", "currency": "PLN"}},
+     "seller": {"id": "1", "login": "Oficjalny sklep", "userListingUrl": "https://allegro.pl/uzytkownik/SklepKawowy"},
+     "shipping": {"freeDelivery": true}, "isSponsored": true},
+    {"type": "carousel", "offers": [{"offerId": "19000000000"}]},
+    {"offerId": "6815583615", "title": {"text": "Kawa 50 g"}, "isSponsored": true,
+     "url": "https://allegro.pl/events/clicks?redirect=https%3A%2F%2Fallegro.pl%2Foferta%2F6815583615"},
+    {"offerId": "6815583615", "title": {"text": "Kawa 50 g"},
+     "url": "https://allegro.pl/produkt/kawa-83b56dfb-db92-485b-bb75-0130560992f5?offerId=6815583615",
+     "price": {"mainPrice": {"amount": "7.90", "currency": "PLN"}},
+     "seller": {"id": "2", "login": "herbata_pl"}}
+  ]}}}</script>
+<a rel="next" href="https://allegro.pl/kategoria/kawa-ziarnista-74035?p=2">next</a>
+</body></html>
+"""
+
+
+def test_parse_listing_store_state():
+    sponsored, offer = parse_search_results(LISTING_STORE_HTML)
+    assert sponsored.id == "13600000001"
+    assert sponsored.url == "https://allegro.pl/oferta/13600000001"
+    assert sponsored.seller.name == "SklepKawowy"
+    assert sponsored.sellingMode.price.amount == "72.95"
+    assert sponsored.sponsored is True
+    assert sponsored.delivery.availableForFree is True
+    assert offer.id == "6815583615"
+    assert offer.seller.name == "herbata_pl"
+    assert offer.sponsored is False
+
+
+def test_next_page_from_store_state_keeps_query():
+    assert parse_next_page_url(LISTING_STORE_HTML) == (
+        "https://allegro.pl/listing?string=kawa+ziarnista&order=p&p=2"
+    )
+    last = LISTING_STORE_HTML.replace('"lastAvailablePage": 100', '"lastAvailablePage": 1')
+    assert parse_next_page_url(last) is None
